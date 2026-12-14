@@ -17,12 +17,13 @@ import (
 func main() {
 	// 操作参数
 	list := flag.Bool("list", false, "列出 Bucket 内容")
+	limit := flag.Int("limit", 10, "列出对象时限制文件数量，0 表示不限制")
 	upload := flag.String("upload", "", "上传本地文件")
 	object := flag.String("object", "", "指定 COS 对象名称")
 	prefix := flag.String("prefix", "", "列出对象时指定路径前缀")
 
 	flag.Usage = func() {
-		fmt.Println(`
+		fmt.Print(`
 Tencent COS CLI Tool
 
 环境变量配置:
@@ -33,30 +34,42 @@ Tencent COS CLI Tool
 
 操作参数:
   -list            列出 Bucket 文件
+  -limit           限制列出的文件数量（默认 100，0 表示不限制）
   -upload          上传本地文件
   -object          指定远程对象名称
   -prefix          指定列表查询前缀
 
 使用示例:
 
-1. 列出文件:
+1. 列出默认数量的文件（100 个）:
   cos-tool -list
 
-2. 列出指定目录:
+2. 列出指定数量的文件:
+  cos-tool -list -limit 20
+
+3. 列出指定目录:
   cos-tool -list -prefix database/
 
-3. 上传文件:
+4. 列出所有文件:
+  cos-tool -list -limit 0
+
+5. 上传文件:
   cos-tool -upload ./backup.tar.gz
 
-4. 上传并指定远程路径:
+6. 上传并指定远程路径:
   cos-tool -upload ./backup.tar.gz -object database/backup.tar.gz
 
-5. 查看帮助:
+7. 查看帮助:
   cos-tool -h
 `)
 	}
 
 	flag.Parse()
+
+	if *limit < 0 {
+		fmt.Println("错误：-limit 不能为负数")
+		os.Exit(1)
+	}
 
 	// 检查环境变量
 	requiredEnv := []string{
@@ -105,6 +118,11 @@ Tencent COS CLI Tool
 		os.Exit(1)
 	}
 
+	if *upload != "" && *limit != 100 {
+		fmt.Println("错误：-limit 只能与 -list 配合使用")
+		os.Exit(1)
+	}
+
 	// 读取环境变量
 	bucket := os.Getenv("COS_BUCKET")
 	region := os.Getenv("COS_REGION")
@@ -126,7 +144,7 @@ Tencent COS CLI Tool
 
 	// 列表操作
 	if *list {
-		if err := listObjects(ctx, client, *prefix); err != nil {
+		if err := listObjects(ctx, client, *prefix, *limit); err != nil {
 			fmt.Printf("列出文件失败: %v\n", err)
 			os.Exit(1)
 		}
@@ -179,10 +197,16 @@ func listObjects(
 	ctx context.Context,
 	client *cos.Client,
 	prefix string,
+	limit int,
 ) error {
 
 	fmt.Println("\n开始获取 COS 文件列表...")
 	fmt.Printf("Prefix: %s\n", prefix)
+	if limit > 0 {
+		fmt.Printf("Limit: %d\n", limit)
+	} else {
+		fmt.Println("Limit: 不限制")
+	}
 	fmt.Println(strings.Repeat("-", 100))
 
 	fmt.Printf(
@@ -198,10 +222,21 @@ func listObjects(
 	var count int
 
 	for {
+		maxKeys := 1000
+		if limit > 0 {
+			remaining := limit - count
+			if remaining <= 0 {
+				break
+			}
+			if remaining < maxKeys {
+				maxKeys = remaining
+			}
+		}
+
 		opt := &cos.BucketGetOptions{
 			Prefix:  prefix,
 			Marker:  marker,
-			MaxKeys: 1000,
+			MaxKeys: maxKeys,
 		}
 
 		result, _, err := client.Bucket.Get(ctx, opt)
@@ -210,6 +245,10 @@ func listObjects(
 		}
 
 		for _, item := range result.Contents {
+			if limit > 0 && count >= limit {
+				break
+			}
+
 			count++
 
 			fmt.Printf(
@@ -218,6 +257,10 @@ func listObjects(
 				formatSize(item.Size),
 				item.LastModified,
 			)
+		}
+
+		if limit > 0 && count >= limit {
+			break
 		}
 
 		if !result.IsTruncated {
