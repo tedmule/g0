@@ -34,14 +34,14 @@ Tencent COS CLI Tool
 
 操作参数:
   -list            列出 Bucket 文件
-  -limit           限制列出的文件数量（默认 100，0 表示不限制）
+  -limit           限制列出的文件数量（默认 10，0 表示不限制）
   -upload          上传本地文件
   -object          指定远程对象名称
   -prefix          指定列表查询前缀
 
 使用示例:
 
-1. 列出默认数量的文件（100 个）:
+1. 列出默认数量的文件（10 个）:
   cos-tool -list
 
 2. 列出指定数量的文件:
@@ -118,7 +118,7 @@ Tencent COS CLI Tool
 		os.Exit(1)
 	}
 
-	if *upload != "" && *limit != 100 {
+	if *upload != "" && *limit != 10 {
 		fmt.Println("错误：-limit 只能与 -list 配合使用")
 		os.Exit(1)
 	}
